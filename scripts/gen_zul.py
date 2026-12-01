@@ -1,33 +1,50 @@
 #!/usr/bin/env python3
-"""Generate src/zul_data.rs (ZUL element -> attribute names) from zul.xsd.
+"""Generate src/zul_data.rs (ZUL element -> attribute names) from ZK's ZUL schema.
 
-Reads metainfo/xml/zul.xsd from a ZK zul jar (LGPL-3.0, so it is not copied into this repository)
-and writes the Rust static table used by src/zul.rs. The jar is the newest zul-*.jar of the local
-Maven repository, or the path given:
-    python3 -I scripts/gen_zul.py [path/to/zul-X.jar | path/to/zul.xsd]
+By default the schema is downloaded from the ZK website, so the (LGPL-3.0) file is never copied
+into this repository and the table follows the current ZK release:
+    python3 -I scripts/gen_zul.py                          # https://www.zkoss.org/2005/zul/zul.xsd
+    python3 -I scripts/gen_zul.py URL | zul.xsd | zul-X.jar   # another URL, a local file or a jar
+Writes the Rust static table used by src/zul.rs.
 """
 
 import os
+import sys
+import urllib.request
 import xml.etree.ElementTree as ET
 import zipfile
 
-import sys
-
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-
-
-def default_source():
-    import glob
-
-    jars = sorted(glob.glob(os.path.expanduser("~/.m2/repository/org/zkoss/zk/zul/*/zul-*.jar")))
-    jars = [j for j in jars if not j.endswith(("-sources.jar", "-javadoc.jar"))]
-    if not jars:
-        sys.exit("no zul jar found in ~/.m2: pass the path of a zul-X.jar or zul.xsd")
-    return jars[-1]
-
-
-SOURCE = sys.argv[1] if len(sys.argv) > 1 else default_source()
+DEFAULT_URL = "https://www.zkoss.org/2005/zul/zul.xsd"
+ZUL_NAMESPACE = "http://www.zkoss.org/2005/zul"
+MAX_BYTES = 5_000_000
+SOURCE = sys.argv[1] if len(sys.argv) > 1 else DEFAULT_URL
 OUT = os.path.join(ROOT, "src", "zul_data.rs")
+
+
+def download(url):
+    # The URL is the schema's own address; nothing about the user is sent.
+    request = urllib.request.Request(url, headers={"User-Agent": "gen_zul.py (openidea-plugin)"})
+    with urllib.request.urlopen(request, timeout=30) as response:
+        data = response.read(MAX_BYTES + 1)
+    if len(data) > MAX_BYTES:
+        sys.exit(f"{url}: larger than {MAX_BYTES} bytes")
+    return data
+
+
+def load_schema():
+    if SOURCE.startswith(("http://", "https://")):
+        data = download(SOURCE)
+    elif SOURCE.endswith(".jar"):
+        with zipfile.ZipFile(SOURCE) as jar:
+            data = jar.read("metainfo/xml/zul.xsd")
+    else:
+        data = open(SOURCE, "rb").read()
+    root = ET.fromstring(data)
+    # A 404 page or another schema (zk/config/zk.xsd is the zk.xml schema) is not the ZUL schema.
+    if root.get("targetNamespace") != ZUL_NAMESPACE:
+        sys.exit(f"{SOURCE}: not the ZUL schema (targetNamespace {root.get('targetNamespace')!r}, expected {ZUL_NAMESPACE})")
+    return root
 
 
 def local(tag):
@@ -39,11 +56,7 @@ def strip_prefix(name):
 
 
 def main():
-    if SOURCE.endswith(".jar"):
-        with zipfile.ZipFile(SOURCE) as jar:
-            schema = ET.fromstring(jar.read("metainfo/xml/zul.xsd"))
-    else:
-        schema = ET.parse(SOURCE).getroot()
+    schema = load_schema()
 
     complex_types = {}
     groups = {}

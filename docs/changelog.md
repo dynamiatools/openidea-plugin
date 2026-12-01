@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.2
+
+The ZUL tags and attributes now follow ZK 11 (197 elements, with new ones such as `avatar`, `badge`, `breadcrumb`, `carousel`, `chip` and `codeeditor`). The table is generated from the schema published at zkoss.org.
+
 ## 0.10.1
 
 A friendlier description, with what each permission is for (running the Dynamia CLI included), in English and Spanish. MIT license. Requires OpenIDEA with plugin API 1.18 or later.

@@ -48,11 +48,11 @@ The tables of Dynamia's ZK components (`src/dynamia_data.rs`), of its `dynamia.*
 ```sh
 python3 -I scripts/gen_dynamia.py   /path/to/dynamia-platform    # ZK components
 python3 -I scripts/gen_properties.py /path/to/dynamia-platform   # application properties
-python3 -I scripts/gen_zul.py                                    # ZUL schema, from the zul jar in ~/.m2
+python3 -I scripts/gen_zul.py                                    # ZUL schema, downloaded from zkoss.org
 ```
 
 `DYNAMIA_FRAMEWORK=/path/to/dynamia-platform cargo test --lib` also checks the properties against the framework's example apps.
 
 ## License
 
-[MIT](LICENSE). The component and property tables are generated from [Dynamia Platform](https://github.com/dynamiatools/framework) (Apache-2.0). The ZUL element table is derived from ZK's `zul.xsd` (LGPL-3.0), which is read from your own copy of the ZK jar and is not included here.
+[MIT](LICENSE). The component and property tables are generated from [Dynamia Platform](https://github.com/dynamiatools/framework) (Apache-2.0). The ZUL element table is derived from ZK's `zul.xsd` (LGPL-3.0), which the generator downloads from [zkoss.org](https://www.zkoss.org/2005/zul/zul.xsd) when you run it; the schema file itself is not included here.
