@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.3
+
+Rebuilt package; no functional change.
+
 ## 0.10.2
 
 The ZUL tags and attributes now follow ZK 11 (197 elements, with new ones such as `avatar`, `badge`, `breadcrumb`, `carousel`, `chip` and `codeeditor`). The table is generated from the schema published at zkoss.org.
