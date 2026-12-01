@@ -1,0 +1,5 @@
+view: table
+beanClass: ${BEAN_CLASS}
+autofields: false
+fields:
+  $END$

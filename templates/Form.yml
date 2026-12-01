@@ -1,0 +1,6 @@
+view: form
+beanClass: ${BEAN_CLASS}
+autofields: false
+fields:
+  $END$
+layout: { columns: 2 }

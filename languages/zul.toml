@@ -1,0 +1,12 @@
+id = "zul"
+name = "ZUL (ZK)"
+extensions = ["zul", "zhtml"]
+first-line = "^<\\?(?:init|page|taglib|zk)\\b"
+block-comment = ["<!--", "-->"]
+indent = { tab-size = 4, insert-spaces = true }
+ui-mode = "XML"
+tree-sitter = "xml"
+
+# Rainbow brackets › angle: markup tags pair their `<` and `>`.
+[rainbow-brackets]
+tags = ["OpenTag", "CloseTag", "SelfClosingTag"]

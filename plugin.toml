@@ -1,0 +1,189 @@
+id = "dynamia.platform"
+name = "Dynamia Platform"
+version = "0.10.1"
+description = "Everything for building Dynamia Platform apps in OpenIDEA: smart help in ZUL screens, view descriptors and application.yml, clear icons for your framework classes, and a New Project command that uses the Dynamia CLI."
+description-file = "docs/description.md"
+authors = ["Dynamia Soluciones"]
+homepage = "https://dynamia.tools"
+license = "MIT"
+change-notes-file = "docs/changelog.md"
+categories = ["frameworks", "languages"]
+# The Dynamia Tools icon (SVG from the project website, normalised for the plugin sanitiser).
+icon = "icon.svg"
+icon-dark = "icon_dark.svg"
+engines.openidea = "^1.18"
+wasm = "dist/plugin.wasm"
+# The component loads with the first ZUL, YAML descriptor or Java file it is asked about.
+# on-startup-finished and the file events keep the Java class icons of the project tree current.
+activation = [
+    "on-language:zul",
+    "on-file:**/META-INF/descriptors/**",
+    "on-file:**/*ModuleProvider*.java",
+    "on-startup-finished",
+    "on-event:file-saved",
+    "on-event:files-changed",
+    "on-event:file-opened",
+]
+
+[capabilities]
+# Reads the project's Java classes (beanClass properties) and ModuleProviders.
+required = ["project.read"]
+# `process:sh` lets "Dynamia: New Project…" run `dynamia new` in the folder you pick (the CLI has no
+# --dir flag). Without it the command only prints the line to run in a terminal.
+# `build.read` and the two `fs.read` grants let the plugin find the ZK components that the project's
+# dependencies register (their jars hold a metainfo/zk/lang-addon.xml). Without them only the
+# components of Dynamia Tools and the project's own sources are known.
+optional = [
+    "process:sh",
+    "build.read",
+    "fs.read:~/.m2/repository",
+    "fs.read:~/.gradle/caches/modules-2/files-2.1",
+]
+
+[[contributes.commands]]
+id = "new-project"
+title = "Dynamia: New Project…"
+category = "Dynamia"
+
+[[contributes.menus]]
+menu = "tools"
+command = "new-project"
+
+[[contributes.languages]]
+path = "languages/zul.toml"
+
+[[contributes.providers]]
+kinds = ["completion", "diagnostics", "code-actions", "definition", "line-markers"]
+languages = ["yaml", "properties", "zul", "java", "kotlin"]
+
+# Tags of the components that ZK add-ons register: coloured as classes, with hover.
+[[contributes.providers]]
+kinds = ["semantic-tokens", "hover"]
+languages = ["zul", "yaml", "properties"]
+
+# <style> and <zscript> content of ZUL files is routed to CSS and Java/JavaScript/Groovy.
+[[contributes.providers]]
+kinds = ["injections"]
+languages = ["zul"]
+
+[[contributes.fileTemplates]]
+id = "descriptor-form"
+name = "Dynamia Form Descriptor"
+extension = "yml"
+path = "templates/Form.yml"
+variables = [{ name = "BEAN_CLASS", prompt = "Entity class (fully qualified)" }]
+
+[[contributes.fileTemplates]]
+id = "descriptor-table"
+name = "Dynamia Table Descriptor"
+extension = "yml"
+path = "templates/Table.yml"
+variables = [{ name = "BEAN_CLASS", prompt = "Entity class (fully qualified)" }]
+
+[[contributes.fileTemplates]]
+id = "descriptor-crud"
+name = "Dynamia Crud Descriptor"
+extension = "yml"
+path = "templates/Crud.yml"
+variables = [{ name = "BEAN_CLASS", prompt = "Entity class (fully qualified)" }]
+
+[[contributes.fileTemplates]]
+id = "zul-window"
+name = "ZUL Window"
+extension = "zul"
+path = "templates/window.zul"
+
+# One icon per kind of view descriptor and for ZUL. Patterns match file names only, so
+# any `*Form.yml` gets the form icon, in or out of META-INF/descriptors.
+
+[[contributes.fileIcons]]
+id = "form"
+patterns = ["*Form.yml", "*Form.yaml"]
+icon = "icons/form.svg"
+iconDark = "icons/form_dark.svg"
+
+[[contributes.fileIcons]]
+id = "table"
+patterns = ["*Table.yml", "*Table.yaml"]
+icon = "icons/table.svg"
+iconDark = "icons/table_dark.svg"
+
+[[contributes.fileIcons]]
+id = "crud"
+patterns = ["*Crud.yml", "*Crud.yaml"]
+icon = "icons/crud.svg"
+iconDark = "icons/crud_dark.svg"
+
+[[contributes.fileIcons]]
+id = "filters"
+patterns = ["*Filters.yml", "*Filters.yaml"]
+icon = "icons/filters.svg"
+iconDark = "icons/filters_dark.svg"
+
+[[contributes.fileIcons]]
+id = "tree"
+patterns = ["*Tree.yml", "*Tree.yaml"]
+icon = "icons/tree.svg"
+iconDark = "icons/tree_dark.svg"
+
+[[contributes.fileIcons]]
+id = "json"
+patterns = ["*Json.yml", "*Json.yaml"]
+icon = "icons/json.svg"
+iconDark = "icons/json_dark.svg"
+
+[[contributes.fileIcons]]
+id = "zul"
+patterns = ["*.zul"]
+icon = "icons/zul.svg"
+iconDark = "icons/zul_dark.svg"
+
+[[contributes.fileIcons]]
+id = "zhtml"
+patterns = ["*.zhtml"]
+icon = "icons/zhtml.svg"
+iconDark = "icons/zhtml_dark.svg"
+
+# Icons of the Java classes that are Dynamia Tools building blocks. The project tree gets them by
+# path (the plugin scans the project); *ModuleProvider.java also matches by name straight away.
+[[contributes.fileIcons]]
+id = "dynamia-module-provider"
+patterns = ["*ModuleProvider.java", "*ModuleProvider.kt"]
+icon = "icons/module-provider.svg"
+iconDark = "icons/module-provider_dark.svg"
+
+[[contributes.fileIcons]]
+id = "dynamia-install-action"
+icon = "icons/install-action.svg"
+iconDark = "icons/install-action_dark.svg"
+
+[[contributes.fileIcons]]
+id = "dynamia-provider"
+icon = "icons/provider.svg"
+iconDark = "icons/provider_dark.svg"
+
+[[contributes.fileIcons]]
+id = "dynamia-listener"
+icon = "icons/listener.svg"
+iconDark = "icons/listener_dark.svg"
+
+# The same icons beside the annotation or class line in the editor.
+[[contributes.markerIcons]]
+id = "module-provider"
+icon = "icons/module-provider.svg"
+iconDark = "icons/module-provider_dark.svg"
+
+[[contributes.markerIcons]]
+id = "install-action"
+icon = "icons/install-action.svg"
+iconDark = "icons/install-action_dark.svg"
+
+[[contributes.markerIcons]]
+id = "provider"
+icon = "icons/provider.svg"
+iconDark = "icons/provider_dark.svg"
+
+[[contributes.markerIcons]]
+id = "listener"
+icon = "icons/listener.svg"
+iconDark = "icons/listener_dark.svg"

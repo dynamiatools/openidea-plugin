@@ -1,0 +1,25 @@
+[package]
+name = "openidea-plugin-dynamia-platform"
+version = "0.10.1"
+edition = "2024"
+publish = false
+license = "MIT"
+
+# A plugin builds on its own (target wasm32-wasip2), outside any IDE workspace.
+[workspace]
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+# The plugin API of OpenIDEA 0.1.56 (API 1.19). Change the tag to build against a later release.
+openidea-plugin = { git = "https://github.com/l0ng-ai/openidea", tag = "v0.1.56" }
+# Reads the lang-addon.xml and component classes inside jars (pure Rust, no I/O).
+miniz_oxide = { version = "0.8", default-features = false, features = ["with-alloc"] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+strip = true
+codegen-units = 1
+panic = "abort"

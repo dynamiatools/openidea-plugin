@@ -1,0 +1,78 @@
+{
+  "_comment": "Descriptions, defaults and allowed values for Dynamia properties whose source has no Javadoc, from the dynamia-platform:backend skill (configuration-properties.md, framework 26.10). The generator uses it to fill what it cannot read from the sources, and to add keys that only appear as string literals.",
+  "dynamia.app.name": { "doc": "Application name shown in the UI and in the app metadata." },
+  "dynamia.app.version": { "doc": "Application version. Often filled by Maven filtering: `@project.version@`." },
+  "dynamia.app.build": { "doc": "Build id. Often filled by Maven filtering: `@timestamp@`." },
+  "dynamia.app.template": { "doc": "UI template or theme. `default` when blank; for ZK, `Dynamical` or a custom one." },
+  "dynamia.app.jdni": { "doc": "JNDI datasource name (the name is spelled `jdni` in the framework)." },
+  "dynamia.app.web-cache-enabled": { "default": "false" },
+  "dynamia.app.open-persistence-in-view": {
+    "default": "true",
+    "doc": "Keep one EntityManager open while ZK renders. `false` makes views use BeanMap rows and requires `@InitializeOnLoad`."
+  },
+  "dynamia.app.lazy-load-no-trans": {
+    "type": "boolean",
+    "default": "false",
+    "doc": "Temporary Hibernate safety net for lazy loads outside a transaction."
+  },
+  "dynamia.app.api-base-path": { "default": "/api", "doc": "Base path of the REST endpoints." },
+  "dynamia.app.properties": { "doc": "Free key-values for the application: `dynamia.app.properties.foo=bar`." },
+  "dynamia.app.metadata.http-cache": {
+    "type": "string",
+    "values": ["etag"],
+    "doc": "`etag` turns on ETag caching of the metadata endpoints. Off when not set."
+  },
+  "dynamia.crud.load-collections": {
+    "type": "string",
+    "default": "annotated",
+    "values": ["annotated", "all", "none"],
+    "doc": "Which collections of an entity the CRUD loads."
+  },
+  "dynamia.crud.load-depth": { "type": "integer", "default": "1", "doc": "Depth used when `load-collections` is `all`." },
+  "dynamia.actions.flow.secret": {
+    "type": "string",
+    "doc": "Signs the action flow `resumeToken`. At least 32 characters, the same on every node. A random one per JVM (with a warning) when missing. Keep it out of the committed file."
+  },
+  "dynamia.actions.flow.require-secret": {
+    "type": "boolean",
+    "default": "false",
+    "doc": "Fail at startup when there is no secret. Also required when the `prod` profile is active."
+  },
+  "dynamia.actions.flow.token-ttl": { "type": "duration", "default": "PT10M", "doc": "Lifetime of a resume token." },
+  "dynamia.actions.flow.max-token-bytes": { "type": "integer", "default": "16384", "doc": "Largest accepted token, in characters." },
+  "dynamia.ui.files.dir": { "type": "string", "default": "${java.io.tmpdir}/dynamia-transfers", "doc": "Where transferred files wait." },
+  "dynamia.ui.files.ttl": { "type": "duration", "default": "PT30M", "doc": "How long transferred files live." },
+  "dynamia.ui.files.quota": { "type": "integer", "default": "0", "doc": "Total bytes in the store. 0 means no limit." },
+  "dynamia.ui.files.max-file-size": { "type": "integer", "default": "104857600", "doc": "Largest file in bytes (100 MB). A bigger upload gets 413." },
+  "dynamia.ui.files.max-files": { "type": "integer", "default": "10", "doc": "Files per transfer." },
+  "dynamia.reports.ui": { "type": "string", "default": "vue", "values": ["vue", "zk"], "doc": "Front end of the reports module." },
+  "dynamia.reports.max-rows": { "type": "integer", "default": "100000", "doc": "Largest number of rows a report returns." },
+  "dynamia.reports.query-timeout": { "type": "integer", "default": "60", "doc": "Report query timeout, in seconds." },
+  "dynamia.reports.preview-limit": { "type": "integer", "default": "50", "doc": "Rows shown in a report preview." },
+  "dynamia.reports.designer-roles": { "type": "string", "doc": "Roles allowed to design reports. Empty means nobody." },
+  "dynamia.reports.allowed-drivers": { "type": "string", "doc": "JDBC drivers reports may use. Default: MySQL, MariaDB, PostgreSQL, Oracle and SQL Server." },
+  "dynamia.reports.encryption-key": {
+    "type": "string",
+    "doc": "AES-256-GCM key for the report data sources' secrets. Do not change it once data exists; keep it out of the committed file."
+  },
+  "dynamia.email.editor-roles": { "type": "string", "doc": "Roles allowed to edit email templates." },
+  "dynamia.email.editor.open-in": { "type": "string", "doc": "Where the email editor opens." },
+  "dynamia.security.jwt-secret-key": {
+    "type": "string",
+    "doc": "Key that signs the JWT. A temporary random one (with a warning) when missing, so tokens break on restart and between nodes. Always set it, from the environment."
+  },
+  "dynamia.security.jwt-expiration": { "type": "duration", "default": "2h", "doc": "Lifetime of an access token." },
+  "dynamia.security.jwt-refresh-interval": { "type": "duration", "default": "10d", "doc": "Lifetime of a refresh token." },
+  "dynamia.security.remember-me-duration": { "type": "duration", "default": "15d", "doc": "How long a remember-me login lasts." },
+  "dynamia.security.issuer": { "type": "string", "default": "dynamia", "doc": "The JWT issuer." },
+  "dynamia.saas.root-tenant-id": {
+    "type": "integer",
+    "default": "0",
+    "doc": "Id of the root tenant. Never -1. Do not change it once data exists."
+  },
+  "dynamia.saas.no-tenant-policy": { "type": "string", "default": "closed", "doc": "What happens to a request that has no tenant." },
+  "dynamia.saas.migration.chunk-size": { "doc": "Records read or written per page." },
+  "dynamia.saas.migration.output-directory": { "doc": "Transient working directory while an export ZIP is assembled; the durable copy goes to EntityFileService." },
+  "spring.web.resources.add-mappings": { "_skip": true },
+  "api.base-path": { "_skip": true }
+}
