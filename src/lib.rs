@@ -27,12 +27,33 @@ use std::time::{Duration, Instant};
 /// Rescans of the project's Dynamia classes are at least this far apart.
 const ICON_REFRESH_EVERY: Duration = Duration::from_secs(3);
 
+/// Scanning a large project (text search, dependency jars) can pass the 5 s a plugin call gets;
+/// while a task is open the IDE allows the background budget (60 s) and shows it in the status bar.
+fn scan_task(zk: bool) -> host::Task {
+    let title = if zk { "Dynamia: initializing ZK support (components for ZUL files)" } else { "Dynamia: looking for Dynamia classes" };
+    host::begin_task(title, false)
+}
+
+/// ZK components are only discovered for ZK apps: some open project has a `.zul` file.
+fn has_zul() -> bool {
+    host::projects()
+        .unwrap_or_default()
+        .iter()
+        .any(|p| p.find_files("**/*.zul", 1).is_ok_and(|f| !f.is_empty()))
+}
+
+fn has_project() -> bool {
+    host::projects().is_ok_and(|p| !p.is_empty())
+}
+
 #[derive(Default)]
 pub struct Dynamia {
     icons_refreshed: Option<Instant>,
     /// Classes that got an icon at the last scan; 0 means the project may not have been open yet.
     icons_found: usize,
     addons_refreshed: Option<Instant>,
+    /// Whether a scan has run with a project open: the plugin can start before the project does.
+    project_seen: bool,
 }
 
 impl Dynamia {
@@ -50,6 +71,7 @@ impl Dynamia {
             return;
         }
         self.icons_refreshed = Some(Instant::now());
+        self.project_seen |= has_project();
         // A project in restricted mode, or none open yet, just has no icons.
         match classicons::refresh() {
             Ok(n) => self.icons_found = n,
@@ -111,8 +133,13 @@ impl Plugin for Dynamia {
         let _ = host::subscribe(EventKind::FileSaved);
         let _ = host::subscribe(EventKind::FilesChanged);
         let _ = host::subscribe(EventKind::FileOpened);
+        let _ = host::subscribe(EventKind::EditorFocused);
+        let zk = has_zul();
+        let _task = scan_task(zk);
         self.refresh_icons(true);
-        self.refresh_addons(true);
+        if zk {
+            self.refresh_addons(true);
+        }
         Ok(())
     }
 
@@ -123,8 +150,17 @@ impl Plugin for Dynamia {
             ["lang-addon.xml", "pom.xml", "build.gradle", "build.gradle.kts"].iter().any(|f| p.ends_with(f))
         };
         let (mut classes, mut components) = (false, false);
+        // The first `.zul` seen in a project that had none (or was not open yet) starts the discovery.
+        let mut first_zul = false;
+        let unscanned = self.addons_refreshed.is_none();
+        let zul = |p: &str| unscanned && p.ends_with(".zul");
+        // Started before the project: the first editor event with one open runs the missed scans.
+        let late = !self.project_seen
+            && events.iter().any(|e| matches!(e, Event::FileOpened(_) | Event::EditorFocused(_)))
+            && has_project();
         for e in events {
             match e {
+                Event::FileOpened(p) | Event::FileSaved(p) if zul(p) => first_zul = true,
                 Event::FileSaved(p) => {
                     classes |= java(p);
                     components |= build(p);
@@ -133,6 +169,7 @@ impl Plugin for Dynamia {
                 // so the first source file opened triggers the scan the activation missed.
                 Event::FileOpened(p) if java(p) && self.icons_found == 0 => classes = true,
                 Event::FilesChanged(c) => {
+                    first_zul |= c.created.iter().any(|p| zul(p));
                     for p in c.created.iter().chain(&c.modified).chain(&c.removed) {
                         classes |= java(p);
                         components |= build(p);
@@ -141,6 +178,12 @@ impl Plugin for Dynamia {
                 _ => {}
             }
         }
+        classes |= late;
+        components = (components || first_zul || late) && has_zul();
+        if !(classes || components) {
+            return;
+        }
+        let _task = scan_task(components);
         if classes {
             self.refresh_icons(false);
         }
@@ -154,6 +197,21 @@ impl Plugin for Dynamia {
             "new-project" => newproject::run(),
             _ => Err(Error::NotFound(format!("command {id}"))),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use openidea_plugin::mock::MockHost;
+
+    #[test]
+    fn zk_discovery_needs_a_zul_file() {
+        let h = MockHost::install();
+        h.add_file("src/main/java/a/A.java", "@Provider\npublic class A {}\n");
+        assert!(!has_zul());
+        h.add_file("src/main/resources/web/index.zul", "<zk/>");
+        assert!(has_zul());
     }
 }
 

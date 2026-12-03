@@ -1,6 +1,6 @@
 id = "dynamia.platform"
 name = "Dynamia Platform"
-version = "0.10.3"
+version = "0.10.5"
 description = "Everything for building Dynamia Platform apps in OpenIDEA: smart help in ZUL screens, view descriptors and application.yml, clear icons for your framework classes, and a New Project command that uses the Dynamia CLI."
 description-file = "docs/description.md"
 authors = ["Dynamia Soluciones"]
@@ -23,6 +23,7 @@ activation = [
     "on-event:file-saved",
     "on-event:files-changed",
     "on-event:file-opened",
+    "on-event:editor-focused",
 ]
 
 [capabilities]

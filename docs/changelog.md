@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.10.5
+
+When the plugin starts before the project is open, the scan now runs at the first editor event.
+
+View descriptors know the `dataSetView`, `parentName` and `formView` keys, with completion of their values for the first two.
+
+The `params` of a field complete the settable properties of its component: the setters of your own classes (`componentClass` or `component`), Dynamia and ZK add-on components, the attributes of standard ZK components, and the params every field takes. A `crudview` also offers `inplace`, `controller`, `parentName` and `genericType`, and one on a property that is not a collection is reported.
+
+Fixes "activation timed out after 5s" on large projects: the project scan now runs as a task shown in the status bar. ZK components are only looked for when the project has a `.zul` file; the Java class icons are always assigned.
+
 ## 0.10.3
 
 Rebuilt package; no functional change.

@@ -5,14 +5,18 @@
 // shortcut: line-based YAML scan (block style only, no flow maps spanning lines, no anchors);
 // revisit if descriptors in the wild need more.
 
-use crate::java;
+use crate::{addons, java, zul};
 use openidea_plugin::providers::{CodeAction, CompletionItem, CompletionKind, Document};
-use openidea_plugin::{Diagnostic, Location, Position, Range, Severity, TextEdit};
+use openidea_plugin::{Diagnostic, Location, Position, Project, Range, Severity, TextEdit};
 
 pub const VIEW_KEYS: &[&str] = &[
     "view", "id", "beanClass", "autofields", "fields", "hidden", "groups", "layout", "params", "customizer",
     "renderer", "extends", "device", "messages", "actions", "sortFields", "debug", "controller", "customView",
+    // Crud descriptors (`CrudVDReaderCustomizer`); tree views read `parentName` too.
+    "dataSetView", "parentName", "formView",
 ];
+/// The data set views a crud can show.
+const DATA_SET_VIEWS: &[&str] = &["table", "tree"];
 pub const FIELD_KEYS: &[&str] = &[
     "label", "description", "icon", "showIconOnly", "component", "componentClass", "componentCustomizer", "params",
     "visible", "required", "optional", "index", "class", "fieldClass", "type", "path", "variable", "attributes",
@@ -26,6 +30,13 @@ pub const COMPONENTS: &[&str] = &[
     "enumlabel", "entityreflabel", "entityrefpicker", "entityrefmultipicker", "crudview", "timebox", "listbox",
     "colorpicker", "htmleditor", "sliderbox", "numberrangebox", "imagebox", "entityfileimage", "enumiconimage",
     "printercombobox", "providermultipickerbox",
+];
+/// `params` of a field shown with `component: crudview` (`CrudView.loadSubview`).
+const CRUDVIEW_PARAMS: &[&str] = &["inplace", "height", "span", "controller", "parentName", "genericType"];
+/// `params` any field takes (`Viewers.PARAM_*`), whatever its component.
+const COMMON_PARAMS: &[&str] = &[
+    "span", "newRow", "converter", "bindings", "bindingAttribute", "ignoreBindings", "showLabel", "labelWidth",
+    "labelAlign", "header", "footer", "style", "styleClass",
 ];
 pub const TYPES: &[&str] = &[
     "string", "int", "long", "double", "float", "boolean", "bigdecimal", "date", "localdate", "localdatetime",
@@ -204,6 +215,7 @@ pub fn complete(doc: &Document, at: Position) -> Vec<CompletionItem> {
             ["fields", _] => FIELD_KEYS.iter().map(|k| key_item(k, "field")).collect(),
             ["groups", _] => GROUP_KEYS.iter().map(|k| key_item(k, "group")).collect(),
             ["actions", _] => ACTION_KEYS.iter().map(|k| key_item(k, "action")).collect(),
+            ["fields", field, "params"] => param_items(doc, &lines, field),
             // `- pr|` under a list of field names: the fields the descriptor declares.
             ["groups", _, "fields"] | ["hidden"] | ["sortFields"] => field_items(&lines, &[]),
             _ => Vec::new(),
@@ -229,6 +241,8 @@ pub fn complete(doc: &Document, at: Position) -> Vec<CompletionItem> {
         ([], "autofields") | ([], "debug") => {
             ["false", "true"].iter().map(|v| item(v, CompletionKind::Value, "")).collect()
         }
+        ([], "dataSetView") => DATA_SET_VIEWS.iter().map(|v| item(v, CompletionKind::EnumMember, "data set view")).collect(),
+        ([], "parentName") => parent_names(doc, &lines),
         ([], "extends") => vec![item("parent", CompletionKind::Value, "the superclass descriptor")],
         ([], "beanClass") => bean_classes(doc, &[]),
         ([], "customizer") => bean_classes(doc, &["Customizer"]),
@@ -243,12 +257,134 @@ pub fn complete(doc: &Document, at: Position) -> Vec<CompletionItem> {
         (["fields", _], "visible") | (["fields", _], "required") | (["fields", _], "optional") => {
             ["true", "false"].iter().map(|v| item(v, CompletionKind::Value, "")).collect()
         }
+        (["fields", field, "params"], "inplace") if is_crudview(&lines, field) => {
+            ["true", "false"].iter().map(|v| item(v, CompletionKind::Value, "")).collect()
+        }
+        (["fields", field, "params"], "controller") if is_crudview(&lines, field) => bean_classes(doc, &["Controller"]),
+        (["fields", field, "params"], "parentName") if is_crudview(&lines, field) => child_parent_names(doc, &lines, field),
+        (["fields", field, "params"], name) if is_boolean_param(doc, &lines, field, name) => {
+            ["true", "false"].iter().map(|v| item(v, CompletionKind::Value, "")).collect()
+        }
         (["fields", _, "params"], "converter") => {
             CONVERTERS.iter().map(|c| item(c, CompletionKind::Value, "converter")).collect()
         }
         _ => Vec::new(),
     };
     with_range(values, replace)
+}
+
+/// The properties of the `beanClass` that point to its own class: what a tree can hang from.
+fn parent_names(doc: &Document, lines: &[&str]) -> Vec<CompletionItem> {
+    let Some(class) = bean_class(lines) else { return Vec::new() };
+    let Some(project) = java::project_for(&doc.path) else { return Vec::new() };
+    references(&project, &class, &class)
+}
+
+/// The value of `fields.<field>.<keys…>`.
+fn field_value<'a>(lines: &[&'a str], field: &str, keys: &[&str]) -> Option<&'a str> {
+    let (last, middle) = keys.split_last()?;
+    let want: Vec<&str> = ["fields", field].iter().chain(middle).copied().collect();
+    lines.iter().enumerate().find_map(|(n, raw)| {
+        let l = parse_line(raw)?;
+        let (key, value) = split_kv(l.body)?;
+        (key == *last && parents(lines, n, l.indent) == want).then_some(value)
+    })
+}
+
+fn is_crudview(lines: &[&str], field: &str) -> bool {
+    field_value(lines, field, &["component"]).is_some_and(|v| v.eq_ignore_ascii_case("crudview"))
+}
+
+/// The settable properties of the field's component, which is what its `params` set: the setters
+/// of a project class (`componentClass`, or `component` naming one), of a Dynamia or add-on
+/// component, or the attributes of a standard ZK element. Event handlers are left out.
+// shortcut: a class that only lives in a dependency jar and registers no ZK component is unknown.
+fn component_params(doc: &Document, lines: &[&str], field: &str) -> Vec<java::Prop> {
+    let prop = |name: &str, ty: &str| java::Prop { name: name.into(), ty: ty.into(), many: false };
+    let zk = |element: &str| -> Vec<java::Prop> {
+        let attrs = zul::base_attributes(&element.to_lowercase()).unwrap_or(&[]);
+        attrs.iter().filter(|a| !a.starts_with("on")).map(|a| prop(a, "")).collect()
+    };
+    let from_source = |class: &str| -> Option<Vec<java::Prop>> {
+        let project = java::project_for(&doc.path)?;
+        java::find_class(&project, class)?;
+        let (mut found, parent) = java::setters_chain(&project, class);
+        if let Some(parent) = parent {
+            found.extend(zk(parent.rsplit('.').next().unwrap_or(&parent)));
+        }
+        Some(found)
+    };
+    if let Some(class) = field_value(lines, field, &["componentClass"]).filter(|c| !c.is_empty()) {
+        return from_source(class).unwrap_or_else(|| zk(class.rsplit('.').next().unwrap_or(class)));
+    }
+    let Some(name) = field_value(lines, field, &["component"]).filter(|c| !c.is_empty()) else { return Vec::new() };
+    let comps = addons::components(&doc.path);
+    let registered = comps.iter().find(|c| {
+        c.name.eq_ignore_ascii_case(name) || c.class.rsplit('.').next().is_some_and(|s| s.eq_ignore_ascii_case(name))
+    });
+    if let Some(c) = registered {
+        let mut found: Vec<java::Prop> = c.attrs.iter().map(|a| prop(&a.name, &a.ty)).collect();
+        found.extend(zk(&c.base));
+        return found;
+    }
+    if zul::has_element(&name.to_lowercase()) {
+        return zk(name);
+    }
+    from_source(name).unwrap_or_default()
+}
+
+/// Completion of the keys under a field's `params:`: the component's own first, then the common ones.
+fn param_items(doc: &Document, lines: &[&str], field: &str) -> Vec<CompletionItem> {
+    let component = field_value(lines, field, &["component"]).unwrap_or("component").to_owned();
+    let crudview: &[&str] = if is_crudview(lines, field) { CRUDVIEW_PARAMS } else { &[] };
+    let own = component_params(doc, lines, field);
+    let all = crudview
+        .iter()
+        .map(|k| (*k, "crudview param".to_owned()))
+        .chain(own.iter().map(|p| {
+            (p.name.as_str(), if p.ty.is_empty() { format!("{component} attribute") } else { p.ty.clone() })
+        }))
+        .chain(COMMON_PARAMS.iter().map(|k| (*k, "field param".to_owned())));
+    let mut seen = std::collections::HashSet::new();
+    all.filter(|(name, _)| seen.insert(name.to_string()))
+        .enumerate()
+        .map(|(order, (name, detail))| {
+            let mut i = key_item(name, &detail);
+            i.kind = Some(CompletionKind::Property);
+            i.sort_text = Some(format!("{order:04}"));
+            i
+        })
+        .collect()
+}
+
+fn is_boolean_param(doc: &Document, lines: &[&str], field: &str, name: &str) -> bool {
+    component_params(doc, lines, field).iter().any(|p| p.name == name && p.ty.eq_ignore_ascii_case("boolean"))
+}
+
+/// The `beanClass` property behind a field key (`customer.contacts`).
+fn field_property(project: &Project, class: &str, field: &str) -> Option<java::Prop> {
+    let segments: Vec<&str> = field.split('.').collect();
+    let (last, done) = segments.split_last()?;
+    java::properties_at(project, class, done)?.into_iter().find(|p| p.name == *last)
+}
+
+/// The properties of a crudview's items that point back to the `beanClass`.
+fn child_parent_names(doc: &Document, lines: &[&str], field: &str) -> Vec<CompletionItem> {
+    let Some(class) = bean_class(lines) else { return Vec::new() };
+    let Some(project) = java::project_for(&doc.path) else { return Vec::new() };
+    let Some(child) = field_property(&project, &class, field) else { return Vec::new() };
+    references(&project, &child.ty, &class)
+}
+
+/// The single-valued properties of `owner` whose type is `target`.
+fn references(project: &Project, owner: &str, target: &str) -> Vec<CompletionItem> {
+    let simple = |s: &str| s.rsplit('.').next().unwrap_or(s).to_owned();
+    java::properties_at(project, owner, &[])
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|p| !p.many && simple(&p.ty) == simple(target))
+        .map(|p| item(&p.name, CompletionKind::Reference, &p.ty))
+        .collect()
 }
 
 /// Properties of the descriptor's `beanClass` for the key being typed (`customer.na` → the
@@ -479,6 +615,16 @@ pub fn diagnostics(doc: &Document) -> Vec<Diagnostic> {
                     }
                 }
             }
+            ["fields", field] if key == "component" && value.eq_ignore_ascii_case("crudview") => {
+                let single = class.as_ref().zip(project.as_ref()).and_then(|(c, p)| field_property(p, c, field)).is_some_and(|p| !p.many);
+                if single && field_value(&lines, field, &["params", "genericType"]).is_none() {
+                    out.push(warn(
+                        range_of(n, l.start, width),
+                        format!("crudview needs a collection: '{field}' is not one (or set params.genericType)"),
+                        "crudview-not-collection",
+                    ));
+                }
+            }
             ["fields", _] if !FIELD_KEYS.contains(&key) => {
                 out.push(warn(key_range, format!("Unknown field key '{key}': the reader ignores it"), "unknown-key"));
             }
@@ -585,6 +731,65 @@ mod tests {
         let last = text.lines().count() - 1;
         let col = text.lines().last().unwrap().chars().count() as u32;
         complete(&doc(text), Position::new(last as u32, col)).into_iter().map(|i| i.label).collect()
+    }
+
+    #[test]
+    fn crud_tree_keys_complete_and_are_not_reported() {
+        let h = setup();
+        h.add_file(
+            "src/main/java/com/acme/domain/Category.java",
+            "package com.acme.domain;\npublic class Category {\n    private String name;\n    private Category parent;\n}\n",
+        );
+        let keys = at_end("view: crud\nda");
+        for want in ["dataSetView", "parentName", "formView"] {
+            assert!(keys.contains(&want.to_string()), "{want} in {keys:?}");
+        }
+        assert!(at_end("view: crud\ndataSetView: ").contains(&"tree".to_string()));
+        assert_eq!(at_end("view: crud\nbeanClass: com.acme.domain.Category\nparentName: "), ["parent"]);
+        let found = diagnostics(&doc("view: crud\nbeanClass: com.acme.domain.Category\ndataSetView: tree\nparentName: parent\n"));
+        assert!(found.is_empty(), "{found:?}");
+    }
+
+    #[test]
+    fn crudview_fields_complete_their_params_and_need_a_collection() {
+        let h = setup();
+        h.add_file(
+            "src/main/java/com/acme/domain/Review.java",
+            "package com.acme.domain;\npublic class Review {\n    private Book book;\n    private String text;\n}\n",
+        );
+        let head = "view: form\nbeanClass: com.acme.domain.Book\nfields:\n  reviews:\n    component: crudview\n    params:\n      ";
+        assert!(at_end(&format!("{head}in")).contains(&"inplace".to_string()));
+        assert!(at_end(&format!("{head}inplace: ")).contains(&"true".to_string()));
+        assert_eq!(at_end(&format!("{head}parentName: ")), ["book"]);
+        assert!(!at_end("view: form\nfields:\n  title:\n    params:\n      in").contains(&"inplace".to_string()));
+        let codes = |field: &str, extra: &str| {
+            let text = format!("view: form\nbeanClass: com.acme.domain.Book\nfields:\n  {field}:\n    component: crudview\n{extra}");
+            diagnostics(&doc(&text)).len()
+        };
+        assert_eq!(codes("reviews", ""), 0);
+        assert_eq!(codes("title", ""), 1);
+        assert_eq!(codes("title", "    params:\n      genericType: com.acme.domain.Review\n"), 0);
+    }
+
+    #[test]
+    fn params_offer_the_settable_properties_of_the_component() {
+        let h = setup();
+        h.add_file(
+            "src/main/java/com/acme/ui/Stars.java",
+            "package com.acme.ui;\nimport org.zkoss.zul.Div;\npublic class Stars extends Div {\n    public void setMax(int max) {}\n    public void setHalf(boolean half) {}\n}\n",
+        );
+        let head = |line: &str| format!("view: form\nfields:\n  title:\n    {line}\n    params:\n      ");
+        for line in ["componentClass: com.acme.ui.Stars", "component: Stars"] {
+            let keys = at_end(&format!("{}m", head(line)));
+            for want in ["max", "half", "sclass", "span"] {
+                assert!(keys.contains(&want.to_string()), "{line}: {want} in {keys:?}");
+            }
+        }
+        assert_eq!(at_end(&format!("{}half: ", head("component: Stars"))), ["true", "false"]);
+        let zk = at_end(&format!("{}m", head("component: textbox")));
+        assert!(zk.contains(&"maxlength".to_string()) && !zk.contains(&"onChange".to_string()), "{zk:?}");
+        let dynamia = at_end(&format!("{}m", head("component: entityrefpicker")));
+        assert!(dynamia.len() > 20, "{dynamia:?}");
     }
 
     #[test]
